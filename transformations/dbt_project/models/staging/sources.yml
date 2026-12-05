@@ -1,0 +1,12 @@
+version: 2
+sources:
+  - name: warehouse
+    schema: public
+    tables:
+      - name: clean_sales
+        columns:
+          - name: transaction_id
+            tests: [not_null, unique]
+          - name: customer_id
+            tests: [not_null]
+      - name: quarantine_sales

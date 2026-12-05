@@ -1,0 +1,71 @@
+__pycache__/
+*.pyc
+.env
+.venv/
+data/*.db
+data/incoming/*.csv
+data/archive/*.csv
+data/rejected/*.csv
+data/processed/*.csv
+.pytest_cache/
+transformations/dbt_project/target/
+transformations/dbt_project/logs/
+
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python cache files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# IDE and editor
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+logs/
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Generated data
+data/incoming/*
+data/processed/*
+data/rejected/*
+data/archive/*
+
+# Keep folder structures
+!data/incoming/.gitkeep
+!data/processed/.gitkeep
+!data/rejected/.gitkeep
+!data/archive/.gitkeep
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+
+# Airflow generated files
+airflow/logs/
