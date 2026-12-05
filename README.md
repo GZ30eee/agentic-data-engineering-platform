@@ -1,91 +1,411 @@
 # Agentic Data Engineering Platform
 
-An AI agent that watches for new sales files, profiles them, **proposes** a fix, waits for a human
-to approve, executes it **atomically**, verifies the result and reports. 100% free / open source.
+An AI-powered, human-in-the-loop data engineering platform that automates the end-to-end sales data pipeline — from ingestion and profiling to anomaly detection, SQL-based remediation, validation, and analytics.
 
-```
-CSV / API / DB ─► data/incoming ─► raw_sales ─► [ LangGraph agent ] ─► PROPOSAL ─► human approves
-                     (MinIO raw/)               inspect→profile→anomalies        (dashboard/API/CLI)
-                                                →plan→SQL→validate                      │
- dashboard ◄─ FastAPI ◄─ clean_sales / quarantine_sales ◄─ execute→verify→report ◄──────┘
-                                  └─► dbt marts (analytics schema)
- Airflow schedules the whole thing every 5 min · Ollama = local LLM · failures → monitor agent
+The platform uses AI agents to inspect incoming datasets, identify data-quality issues, propose remediation strategies, and execute approved changes safely and atomically.
+
+**Human approval is built into the workflow. Data is never modified by the analysis agent without authorization.**
+
+---
+
+## Architecture
+
+```text
+ CSV / API / Database
+          |
+          v
+    data/incoming/
+          |
+          v
+    Raw Data Storage (MinIO)
+          |
+          v
+    LangGraph Agent
+          |
+          +--> Inspect Dataset
+          +--> Profile Data
+          +--> Detect Anomalies
+          +--> Generate Remediation Plan
+          +--> Generate & Validate SQL
+          |
+          v
+    Human Approval
+    (Dashboard / API / CLI)
+          |
+          v
+    Execute Approved Pipeline
+          |
+          +--> Stage Data
+          +--> Apply Transformations
+          +--> Verify Results
+          +--> Commit / Rollback
+          |
+          v
+    Clean Sales / Quarantine Sales
+          |
+          v
+    dbt Analytics Marts
+          |
+          v
+    DuckDB Analytics / Dashboard
+
+ Airflow --> Pipeline Scheduling
+ Ollama  --> Local LLM Inference
+ Monitor Agent --> Failure Classification & Recovery
 ```
 
-## Quick start A: no Docker (2 minutes, SQLite, rule-based planner)
+## Key Features
+
+- **Agentic Data Quality:** AI agents inspect datasets, profile columns, detect anomalies, and identify data-quality issues.
+- **Human-in-the-Loop:** Remediation proposals require human approval before execution.
+- **Automated Data Ingestion:** Supports CSV files, APIs, and database ingestion.
+- **Intelligent Remediation:** Generates remediation plans for missing values, invalid records, and schema-related issues.
+- **SQL Safety Validation:** Restricts generated SQL to approved operations and tables.
+- **Atomic Execution:** Applies transformations within transactions, verifies results, and rolls back failed executions.
+- **Anomaly Detection:** Identifies suspicious values without automatically deleting potentially legitimate records.
+- **Pipeline Monitoring:** Classifies failures, handles recoverable errors, and escalates risky failures.
+- **Workflow Orchestration:** Uses Apache Airflow to schedule and coordinate pipeline execution.
+- **Analytics Engineering:** Uses dbt to build staging models and analytical marts.
+- **Local LLM Integration:** Supports Ollama for local inference without requiring paid LLM APIs.
+- **Multiple Interfaces:** Provides a FastAPI service, Streamlit dashboard, and command-line interface.
+
+## Technology Stack
+
+| Category | Technologies |
+|---|---|
+| Language | Python |
+| AI Agents | LangGraph, Ollama |
+| Data Processing | Pandas |
+| API | FastAPI |
+| Dashboard | Streamlit |
+| Orchestration | Apache Airflow |
+| Analytics Engineering | dbt |
+| Analytics | DuckDB |
+| Database | SQLite, PostgreSQL |
+| Object Storage | MinIO |
+| Containerization | Docker, Docker Compose |
+| Testing | Pytest |
+
+## Quick Start
+
+### Option A: Run Locally (SQLite)
+
+The simplest way to explore the platform without Docker.
+
+**1. Clone the repository**
+
+```bash
+git clone https://github.com/GZ30eee/agentic-data-engineering-platform.git
+cd agentic-data-engineering-platform
+```
+
+**2. Create a virtual environment**
+
+```bash
+python -m venv .venv
+```
+
+Activate it on Windows:
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+**3. Install dependencies**
 
 ```bash
 pip install -r requirements-dev.txt
-make test            # 32 tests
-make demo            # generate messy data → agent analysis → approve → clean load → report
-make api             # terminal 1 → http://localhost:8000/docs
-make dashboard       # terminal 2 → http://localhost:8501   (Operate → generate sample → Run → Approvals)
 ```
-CLI alternative: `python cli.py generate && python cli.py run && python cli.py proposals && python cli.py approve 1`
 
-## Quick start B: full stack (Postgres, MinIO, Ollama, Airflow, dbt)
+**4. Run tests**
+
+```bash
+make test
+```
+
+**5. Run the demo**
+
+```bash
+make demo
+```
+
+This generates sample sales data, performs agent analysis, creates a remediation proposal, executes the approved changes, and generates a report.
+
+**6. Start the API**
+
+```bash
+make api
+```
+
+API documentation: http://localhost:8000/docs
+
+**7. Start the dashboard**
+
+Open another terminal:
+
+```bash
+make dashboard
+```
+
+Dashboard: http://localhost:8501
+
+### Option B: Run the Full Stack
+
+Run the complete infrastructure using Docker Compose.
+
+**1. Configure environment variables**
 
 ```bash
 cp .env.example .env
+```
+
+**2. Start the services**
+
+```bash
 docker compose up -d --build
-docker compose exec ollama ollama pull llama3.2:3b      # one-time, ~2 GB
 ```
-| Service | URL | Login |
+
+**3. Download the local LLM**
+
+```bash
+docker compose exec ollama ollama pull llama3.2:3b
+```
+
+This is a one-time download of approximately 2 GB.
+
+**4. Access the services**
+
+| Service | URL | Default Credentials |
 |---|---|---|
-| Dashboard | http://localhost:8501 | – |
-| API docs | http://localhost:8000/docs | – |
+| Streamlit Dashboard | http://localhost:8501 | — |
+| FastAPI Documentation | http://localhost:8000/docs | — |
 | Airflow | http://localhost:8080 | admin / admin |
-| MinIO console | http://localhost:9001 | minioadmin / minioadmin |
+| MinIO Console | http://localhost:9001 | minioadmin / minioadmin |
 
-Drop a CSV into `data/incoming/` (or use the dashboard). Airflow picks it up within 5 minutes
-(or trigger the `sales_pipeline` DAG), the agent creates a proposal, you approve it in the dashboard.
-Without the Ollama model the system transparently falls back to the rule-based planner.
+**5. Run the pipeline**
 
-## How the agent works (and what it is NOT allowed to do)
+Place a sales CSV file inside:
 
-| Tool (agents/tools.py) | Purpose |
+```text
+data/incoming/
+```
+
+Airflow schedules the pipeline every five minutes. You can also trigger the `sales_pipeline` DAG manually.
+
+The agent analyzes the incoming data and creates a remediation proposal. Review and approve it through the dashboard.
+
+If Ollama is unavailable or disabled, the platform falls back to its rule-based planner.
+
+## How the AI Agents Work
+
+The platform uses specialized agents and tools to separate analysis, decision-making, execution, and monitoring.
+
+| Component | Responsibility |
 |---|---|
-| `inspect_dataset` `profile_data` `detect_anomalies` | read-only analysis |
-| `generate_sql` → `validate_sql` | vetted SQL templates + safety validator |
-| `execute_pipeline` | stage → apply SQL → **verify inside the transaction** → commit (else rollback) |
-| `verify_output` `generate_report` | independent re-check; explain what happened |
+| Data Quality Agent | Profiles datasets and identifies quality issues |
+| SQL Generator Agent | Produces remediation plans and uses vetted SQL templates |
+| Pipeline Monitor Agent | Classifies failures and coordinates recovery |
+| LangGraph Workflow | Coordinates agent execution and workflow state |
+| LLM Integration | Uses Ollama for local reasoning |
 
-Design decisions that matter in an interview:
-* **The LLM never writes SQL.** It picks a strategy for the one ambiguous decision (impute vs quarantine
-  missing prices), rates severity and writes the rationale. Code guarantees every detected problem gets
-  a remediation step, renders SQL from templates, and scores risk. Garbage / hostile LLM output is ignored
-  (tested against a fake Ollama server).
-* **Safety validator** (`transformations/validate_data.py`): only INSERT/DELETE/UPDATE on 3 tables,
-  no DDL, no stacked statements, no comments, scoped deletes. Re-run at execution time, so tampering with
-  stored SQL is caught (tested). `raw_sales` is immutable.
-* **Human-in-the-loop**: the analysis graph ends by persisting a proposal; the execution graph only runs
-  after approval. `AUTO_APPROVE_LOW_RISK=true` lets changes touching ≤5% of rows run unattended.
-* **Atomic + idempotent**: re-processing a file replaces its earlier output; a failed verification rolls back.
-* **Monitor agent** (`agents/pipeline_monitor_agent.py`): classifies failures (encoding, malformed CSV,
-  schema change, transient DB…), auto-retries low-risk ones (e.g. `latin-1`), asks a human for risky ones
-  (skipping malformed lines) and escalates after `MAX_RETRY_ATTEMPTS`.
-* Anomalies (outliers) are **flagged, never deleted** – a huge order may be legitimate.
+### Agent Workflow
 
-## Layout
+1. **Inspect:** Read the incoming dataset and identify its structure.
+2. **Profile:** Analyze columns, data types, missing values, and distributions.
+3. **Detect:** Identify anomalies and data-quality violations.
+4. **Plan:** Propose remediation strategies.
+5. **Generate:** Render SQL from predefined, vetted templates.
+6. **Validate:** Check SQL against the safety rules.
+7. **Approve:** Persist the proposal and wait for human authorization.
+8. **Execute:** Apply approved transformations.
+9. **Verify:** Validate the resulting dataset.
+10. **Report:** Generate an execution summary.
+
+## Engineering Decisions & Safety
+
+### 1. The LLM Does Not Write SQL
+
+The LLM is responsible for reasoning about ambiguous remediation decisions, such as whether missing prices should be imputed or quarantined.
+
+SQL generation is handled by deterministic code and predefined templates.
+
+This separation prevents untrusted LLM output from directly controlling database execution.
+
+### 2. SQL Safety Validator
+
+Implemented in `transformations/validate_data.py`.
+
+The validator enforces restrictions including:
+
+- Only approved INSERT, UPDATE, and DELETE operations.
+- Operations restricted to three permitted tables.
+- No DDL statements.
+- No stacked SQL statements.
+- No SQL comments.
+- Scoped DELETE operations.
+- SQL is validated again immediately before execution.
+
+The `raw_sales` table remains immutable.
+
+### 3. Human-in-the-Loop Execution
+
+The analysis workflow and execution workflow are separate.
+
+The analysis graph creates and persists a remediation proposal. The execution graph only proceeds after approval.
+
+An optional configuration:
+
+```env
+AUTO_APPROVE_LOW_RISK=true
 ```
-airflow/dags/sales_pipeline.py   scheduled orchestration (external-python tasks)
-agents/      tools · graph (LangGraph) · data_quality_agent · sql_generator_agent · pipeline_monitor_agent · llm
-ingestion/   csv · api · database ingestion          quality/   profiling · anomaly_detection
-transformations/  clean_data · sql_templates · validate_data · dbt_project/ (staging + 4 marts + tests)
-warehouse/   db.py (schema, source of truth) · schema.sql (generated Postgres DDL) · repo.py
-pipeline/orchestrator.py         one implementation used by Airflow, API and CLI
-storage/     local lifecycle + MinIO     analytics/  DuckDB queries
-api/main.py  FastAPI                     dashboard/app.py  Streamlit (8 pages)
-scripts/     sample data + demo          tests/  32 tests
+
+Allows unattended execution for changes affecting no more than the configured low-risk percentage.
+
+### 4. Atomic and Idempotent Processing
+
+- Reprocessing a file replaces its previous output.
+- Transformations run inside a database transaction.
+- Verification occurs before the transaction commits.
+- Failed verification triggers rollback.
+
+### 5. Intelligent Failure Recovery
+
+The Pipeline Monitor Agent classifies failures such as:
+
+- Encoding issues.
+- Malformed CSV files.
+- Schema changes.
+- Transient database failures.
+
+It can retry recoverable failures, request human intervention for risky cases, and escalate after `MAX_RETRY_ATTEMPTS`.
+
+### 6. Anomalies Are Flagged, Not Automatically Deleted
+
+Unusual values are not necessarily invalid.
+
+For example, an unusually large sales transaction could represent a legitimate business event.
+
+The platform flags anomalies for review rather than automatically removing them.
+
+## Project Structure
+
+```text
+agentic-data-engineering-platform/
+│
+├── agents/                  # LangGraph agents and AI tools
+│   ├── graph.py
+│   ├── tools.py
+│   ├── data_quality_agent.py
+│   ├── sql_generator_agent.py
+│   ├── pipeline_monitor_agent.py
+│   └── llm.py
+│
+├── airflow/
+│   └── dags/                # Airflow DAG definitions
+│
+├── analytics/               # DuckDB analytics
+├── api/                     # FastAPI application
+├── core/                    # Configuration and utilities
+├── dashboard/               # Streamlit dashboard
+├── data/                    # Data lifecycle directories
+├── docker/                  # Infrastructure configuration
+├── ingestion/               # CSV, API, database ingestion
+├── pipeline/                # Pipeline orchestration
+├── quality/                 # Profiling and anomaly detection
+├── scripts/                 # Demo and sample data generation
+├── storage/                 # Local storage and MinIO
+├── tests/                   # Automated test suite
+│
+├── transformations/
+│   ├── clean_data.py
+│   ├── sql_templates.py
+│   ├── validate_data.py
+│   └── dbt_project/
+│       └── models/
+│           ├── staging/
+│           └── marts/
+│
+├── warehouse/               # Database schema and repository
+│
+├── cli.py
+├── Dockerfile
+├── docker-compose.yml
+├── Makefile
+├── pytest.ini
+├── requirements.txt
+├── requirements-dev.txt
+└── README.md
 ```
 
-## Configuration (.env)
-`DATABASE_URL` (default SQLite) · `OLLAMA_URL/OLLAMA_MODEL/LLM_ENABLED` · `AUTO_APPROVE_LOW_RISK` ·
-`LOW_RISK_THRESHOLD_PCT` · `DATE_DAYFIRST` (05/12/2026 = 5 Dec) · `MINIO_*` · `NOTIFY_WEBHOOK_URL`.
+## Configuration
 
-## Known limits / next steps
-* One file is executed at a time (single `stg_sales` working table) – hence `max_active_runs=1`.
-* Dedupe keeps the first row per `transaction_id` within a file (no cross-file dedupe yet).
-* Data-quality checks are custom pandas (`quality/`) rather than Great Expectations – lighter and fully
-  testable; GE could replace `profiling.py` behind the same interface.
-* For production: real secrets, auth on the API, Alembic migrations, CeleryExecutor/KubernetesExecutor.
+The platform can be configured through environment variables in `.env`.
+
+| Variable | Description |
+|---|---|
+| `DATABASE_URL` | Database connection (SQLite by default) |
+| `OLLAMA_URL` | Ollama service endpoint |
+| `OLLAMA_MODEL` | Local LLM model |
+| `LLM_ENABLED` | Enable or disable LLM inference |
+| `AUTO_APPROVE_LOW_RISK` | Enable automatic approval for low-risk changes |
+| `LOW_RISK_THRESHOLD_PCT` | Maximum percentage of affected rows for low-risk approval |
+| `DATE_DAYFIRST` | Configure date parsing convention |
+| `MINIO_*` | MinIO connection and storage configuration |
+| `NOTIFY_WEBHOOK_URL` | Optional notification webhook |
+
+Refer to `.env.example` for the complete configuration.
+
+## Testing
+
+The project includes an automated Pytest suite covering:
+
+- API functionality.
+- Data cleaning and transformation.
+- LLM planner behavior.
+- Pipeline monitoring.
+- End-to-end pipeline execution.
+- SQL safety validation.
+
+Run the complete test suite:
+
+```bash
+make test
+```
+
+The current test suite contains 32 tests.
+
+## Current Limitations & Future Improvements
+
+| Current Limitation | Planned Improvement |
+|---|---|
+| Processes one file at a time | Parallel processing and concurrent pipelines |
+| Deduplication is limited to individual files | Cross-file deduplication |
+| Custom Pandas data-quality checks | Optional Great Expectations integration |
+| Basic API security | Authentication and role-based access control |
+| Basic database schema management | Alembic migrations |
+| Local orchestration setup | CeleryExecutor or KubernetesExecutor for larger deployments |
+
+## Design Philosophy
+
+The platform follows a few important engineering principles:
+
+- **Safety over autonomy:** AI proposes changes; controlled execution applies them.
+- **Deterministic execution:** Critical data transformations are handled by validated code.
+- **Human oversight:** Risky data changes require explicit approval.
+- **Reproducibility:** Processing is designed to be repeatable and idempotent.
+- **Observability:** Pipeline failures and execution results are reported.
+- **Open source:** Built with free and open-source technologies.
+
+---
+
+## License
+
+Add a LICENSE file before publishing if you intend to grant others permission to use, modify, and distribute the project. An open-source license such as MIT is one option.
+
+## Author
+
+**GZ30eee**
+
+GitHub: https://github.com/GZ30eee
+
+---
