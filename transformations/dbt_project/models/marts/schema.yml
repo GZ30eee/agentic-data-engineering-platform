@@ -1,0 +1,14 @@
+version: 2
+models:
+  - name: daily_sales
+    columns:
+      - name: order_date
+        tests: [not_null, unique]
+  - name: product_performance
+    columns:
+      - name: product_id
+        tests: [not_null]
+  - name: customer_summary
+    columns:
+      - name: customer_id
+        tests: [not_null, unique]
